@@ -1,11 +1,11 @@
+"""One generic sensor: truth + thermal bias + aging bias + noise."""
 import random
 import config
 
 
 class Sensor:
-    noise = tempco = aging_rate = 0.0
-
-    def __init__(self):
+    def __init__(self, kind):
+        _, self.noise, self.tempco, self.aging_rate, _ = config.SENSORS[kind]
         self.aging = False
         self.aging_bias = 0.0
 
@@ -14,11 +14,3 @@ class Sensor:
             self.aging_bias += self.aging_rate
         thermal = self.tempco * (temperature - config.SETPOINT)
         return truth + thermal + self.aging_bias + random.gauss(0, self.noise)
-
-
-class Barometer(Sensor):
-    noise, tempco, aging_rate = config.BARO_NOISE, config.BARO_TEMPCO, config.BARO_AGING
-
-
-class Gyroscope(Sensor):
-    noise, tempco, aging_rate = config.GYRO_NOISE, config.GYRO_TEMPCO, config.GYRO_AGING

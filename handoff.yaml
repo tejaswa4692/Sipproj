@@ -1,0 +1,71 @@
+project: Sensor network simulation with ML drift detection
+purpose: SIP project
+updated: "2026-12-16"
+
+environment:
+  os: Arch Linux
+  folder: /media/Projects/SIP_Project
+  setup: Python venv, run with "python main.py"
+  dependencies: [numpy, matplotlib, scikit-learn, joblib, pandas, tk (system package)]
+
+current_state:
+  latest_delivery: five_sensors.zip
+  applied_on_user_machine: yes, zip merged into the project folder
+  evidence_of_run: model5.joblib exists on the user's machine
+  tested: headless run with simulated signals only
+  not_tested:
+    - correct CSV column is being read as gyro x
+    - dashboard behaviour on the user's machine (no report yet)
+  superseded: [sensornet.zip, add_dead_nodes.py]
+
+architecture:
+  nodes: 10
+  flow: node -> lossy link -> base station -> residual from median -> Random Forest -> action
+  files:
+    config.py: constants and the SENSORS table
+    environment.py: ground truth signals and ambient temperature
+    sensors.py: generic sensor with noise, thermal bias, aging bias
+    node.py: five sensors, enclosure temperature, heating coil
+    network.py: random packet loss
+    detector.py: one Random Forest per sensor type, saved to model5.joblib
+    base_station.py: detection, heating, recalibration, node removal
+    simulation.py: wiring, history, fault injection
+    dashboard.py: dark Matplotlib dashboard with network map
+    main.py: entry point
+
+sensors: [barometer, gyroscope, airspeed, magnetometer, optical flow]
+
+actions:
+  - if drifting and enclosure is cold, turn heating coil on
+  - if still drifting at normal temperature, recalibrate in software
+  - after 3 recalibrations, mark sensor dead and remove the whole node (red cross)
+
+controls:
+  c: cold snap
+  b: barometer aging
+  g: gyro aging
+  a: airspeed aging
+  m: magnetometer aging
+  o: optical flow aging
+  r: remove fault sources (does not revive dead nodes)
+  space: pause
+
+data:
+  file: archive/01_Data_Processed.csv
+  contents: bench press accelerometer and gyro recordings (inferred from a sample)
+  used_for: gyro ground truth only (4th float column, assumed to be gyro x)
+  fallback: simulated sine wave if the file is missing
+  other_signals: simulated
+
+limitations:
+  - median reference fails if half or more of the sensors drift together
+  - models are trained and tested on synthetic data, so 1.000 accuracy is not real-world accuracy
+  - noise and drift values are made up for the demo
+  - heating only addresses temperature-related bias
+  - recalibration offsets are not undone when a fault is removed
+
+open_items:
+  - check the dashboard runs and faults behave as expected
+  - commit the working state to git
+  - review possible stray items before deleting: model.joblib (old model), five_sensors, dashbo
+  - optional, offered but not decided: add an accelerometer from the CSV data
