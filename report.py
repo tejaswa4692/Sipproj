@@ -1,26 +1,21 @@
-"""Compact post-session Matplotlib drift report."""
+"""Stock Matplotlib post-session drift report."""
 import math
 import numpy as np
 import matplotlib.pyplot as plt
-from matplotlib.patches import FancyBboxPatch
+from matplotlib.colors import ListedColormap
 from matplotlib.ticker import MaxNLocator
 
 import config
 
-BG = "#0b0f17"
-PANEL = "#111722"
-GRID = "#1b2434"
-SPINE = "#243044"
-TEXT = "#e2e8f0"
-MUTED = "#94a3b8"
-DIM = "#64748b"
+BG = "#ffffff"
+TEXT = "#111111"
+MUTED = "#555555"
 
-OK = "#22c55e"
-THERMAL_C = "#f59e0b"
-AGING_C = "#ef4444"
-BOTH_C = "#fb7185"
-RECAL_C = "#a78bfa"
-LINE_PALETTE = ["#ef4444", "#f59e0b", "#38bdf8", "#a78bfa", "#34d399", "#fb7185"]
+OK = "tab:green"
+THERMAL_C = "tab:orange"
+AGING_C = "tab:red"
+RECAL_C = "tab:purple"
+LINE_PALETTE = ["tab:red", "tab:orange", "tab:blue", "tab:purple", "tab:green", "tab:brown"]
 
 SHORT_NAMES = {"baro": "Barometer", "gyro": "Gyroscope", "air": "Airspeed", "mag": "Magnetometer", "flow": "Opt. Flow"}
 SHORT_CODES = {"baro": "Baro", "gyro": "Gyro", "air": "Air", "mag": "Mag", "flow": "Flow"}
@@ -68,7 +63,6 @@ def compute_drift_summary(sim):
             else:
                 mechanism = "Nominal"
 
-            drifted = mechanism != "Nominal"
             channels.append({
                 "node": n,
                 "kind": kind,
@@ -84,7 +78,7 @@ def compute_drift_summary(sim):
                 "dead_fault": dead_fault,
                 "node_dead": node_dead,
                 "mechanism": mechanism,
-                "drifted": drifted,
+                "drifted": mechanism != "Nominal",
                 "signed_sigma_series": tot / noise,
             })
 
@@ -92,10 +86,9 @@ def compute_drift_summary(sim):
     for kind in config.SENSORS:
         ch_kind = [c for c in channels if c["kind"] == kind]
         worst = max(ch_kind, key=lambda c: c["peak_sigma"])
-        drifted_count = sum(1 for c in ch_kind if c["drifted"])
         by_kind[kind] = {
             "worst": worst,
-            "drifted_count": drifted_count,
+            "drifted_count": sum(1 for c in ch_kind if c["drifted"]),
             "peak_thermal_sigma": max(c["peak_thermal_sigma"] for c in ch_kind),
             "peak_aging_sigma": max(c["peak_aging_sigma"] for c in ch_kind),
             "peak_sigma": worst["peak_sigma"],
@@ -117,16 +110,6 @@ def compute_drift_summary(sim):
     }
 
 
-def _style_ax(ax, title):
-    ax.set_facecolor(PANEL)
-    ax.set_title(title, loc="left", fontsize=9.2, weight="bold", color=TEXT, pad=7)
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-    ax.spines["left"].set_color(SPINE)
-    ax.spines["bottom"].set_color(SPINE)
-    ax.tick_params(labelsize=8, colors=MUTED, length=3)
-
-
 def build_session_report(sim):
     """Build the post-session Matplotlib figure and return (fig, summary)."""
     summary = compute_drift_summary(sim)
@@ -134,15 +117,17 @@ def build_session_report(sim):
     t_vals = np.asarray(s["t"], dtype=float)
 
     plt.rcParams.update({
+        "figure.facecolor": BG,
+        "axes.facecolor": BG,
         "text.color": TEXT,
-        "axes.labelcolor": MUTED,
-        "xtick.color": DIM,
-        "ytick.color": DIM,
-        "axes.edgecolor": SPINE,
+        "axes.labelcolor": TEXT,
+        "xtick.color": MUTED,
+        "ytick.color": MUTED,
+        "axes.edgecolor": "#666666",
         "toolbar": "None",
     })
 
-    fig = plt.figure(figsize=(13.4, 7.8), facecolor=BG)
+    fig = plt.figure(figsize=(13.2, 7.6), facecolor=BG)
     try:
         fig.canvas.manager.set_window_title("Session Drift Report")
     except Exception:
@@ -152,42 +137,36 @@ def build_session_report(sim):
         2, 2,
         width_ratios=[1.0, 1.15],
         height_ratios=[1.0, 1.05],
-        left=0.075, right=0.975, top=0.865, bottom=0.07,
-        hspace=0.34, wspace=0.23,
+        left=0.075, right=0.975, top=0.86, bottom=0.07,
+        hspace=0.38, wspace=0.25,
     )
 
-    # Header
-    fig.text(0.035, 0.945, "Session Drift Report", fontsize=15.5, weight="bold", color=TEXT)
     n_drifted = len(summary["drifted_channels"])
+    fig.text(0.035, 0.945, "Session Drift Report", fontsize=14, weight="bold")
     fig.text(
         0.035, 0.912,
-        f"Duration: {summary['duration']} steps  ·  Packet Delivery: {summary['pdr']:.1f}%  ·  "
-        f"Drifted Channels: {n_drifted}/{len(summary['channels'])}  ·  "
-        f"Heaters Triggered: {summary['heaters_triggered']}  ·  "
-        f"Recalibrations: {summary['total_recals']}  ·  Dead Nodes: {summary['dead_nodes']}",
+        f"Steps: {summary['duration']}  |  PDR: {summary['pdr']:.1f}%  |  "
+        f"Drifted: {n_drifted}/{len(summary['channels'])}  |  "
+        f"Heaters: {summary['heaters_triggered']}  |  "
+        f"Recals: {summary['total_recals']}  |  Dead nodes: {summary['dead_nodes']}",
         fontsize=9.0, color=MUTED, family="monospace",
     )
-    status_lbl = "NOMINAL SESSION" if n_drifted == 0 else (
-        f"{summary['dead_nodes']} NODE(S) LOST" if summary["dead_nodes"] else f"{n_drifted} CHANNELS DRIFTED"
-    )
-    status_col = OK if n_drifted == 0 else (AGING_C if summary["dead_nodes"] else THERMAL_C)
-    fig.text(0.975, 0.942, f"● {status_lbl}", ha="right", va="center", fontsize=10.5, weight="bold", color=status_col)
-    fig.text(0.975, 0.018, "Press Esc or close window to exit", ha="right", fontsize=8, color=DIM, family="monospace")
+    fig.text(0.975, 0.018, "Press Esc or close window to exit", ha="right", fontsize=8, color=MUTED)
 
-    # 1) Top-Left: How much each sensor type drifted (Grouped Peak Thermal vs Peak Aging in sigma)
+    # 1) Top-Left: Grouped Peak Thermal vs Peak Aging per sensor type
     ax1 = fig.add_subplot(grid[0, 0])
-    _style_ax(ax1, "HOW MUCH SENSORS DRIFTED · PEAK BIAS (σ)")
-    ax1.grid(axis="x", color=GRID, lw=0.6)
+    ax1.set_title("Peak Drift by Sensor Type (sigma)", loc="left", fontsize=9.5, weight="bold")
+    ax1.grid(axis="x", linestyle="-", linewidth=0.5, alpha=0.35)
     kinds = list(config.SENSORS.keys())[::-1]
     y_pos = np.arange(len(kinds))
     th_vals = [summary["by_kind"][k]["peak_thermal_sigma"] for k in kinds]
     ag_vals = [summary["by_kind"][k]["peak_aging_sigma"] for k in kinds]
 
-    ax1.barh(y_pos - 0.17, th_vals, height=0.30, color=THERMAL_C, alpha=0.92, label="Thermal peak")
-    ax1.barh(y_pos + 0.17, ag_vals, height=0.30, color=AGING_C, alpha=0.92, label="Aging peak")
+    ax1.barh(y_pos - 0.17, th_vals, height=0.30, color=THERMAL_C, label="Thermal peak")
+    ax1.barh(y_pos + 0.17, ag_vals, height=0.30, color=AGING_C, label="Aging peak")
     ax1.set_yticks(y_pos)
-    ax1.set_yticklabels([SHORT_NAMES[k] for k in kinds], fontsize=8.5, color=TEXT)
-    ax1.set_xlabel("Normalized peak drift (|bias| / σ)", fontsize=8.2)
+    ax1.set_yticklabels([SHORT_NAMES[k] for k in kinds], fontsize=8.5)
+    ax1.set_xlabel("Normalized peak drift (|bias| / sigma)", fontsize=8.2)
     ax1.xaxis.set_major_locator(MaxNLocator(nbins=5))
 
     max_bar = max(th_vals + ag_vals + [4.0])
@@ -195,131 +174,112 @@ def build_session_report(sim):
     for idx, k in enumerate(kinds):
         info = summary["by_kind"][k]
         bar_end = max(th_vals[idx], ag_vals[idx])
-        if info["drifted_count"] > 0:
-            txt = f"{info['peak_sigma']:.1f}σ ({info['peak_phys']:.2f} {UNITS[k]}, {info['drifted_count']}ch)"
-            col = TEXT
-        else:
-            txt = f"{info['peak_sigma']:.1f}σ (nominal)"
-            col = DIM
-        ax1.text(bar_end + max_bar * 0.025, idx, txt, va="center", fontsize=7.6, color=col, family="monospace")
-    ax1.legend(loc="lower right", frameon=False, fontsize=7.5, ncol=2)
+        txt = (
+            f"{info['peak_sigma']:.1f}σ ({info['peak_phys']:.2f} {UNITS[k]}, {info['drifted_count']}ch)"
+            if info["drifted_count"] > 0 else f"{info['peak_sigma']:.1f}σ (nominal)"
+        )
+        ax1.text(bar_end + max_bar * 0.025, idx, txt, va="center", fontsize=7.6,
+                 color=TEXT if info["drifted_count"] > 0 else MUTED, family="monospace")
+    ax1.legend(loc="lower right", fontsize=7.5, ncol=2, frameon=True, framealpha=0.85)
 
-    # 2) Top-Right: How they drifted over time (signed bias / sigma trajectories)
+    # 2) Top-Right: Signed drift trajectories over full session
     ax2 = fig.add_subplot(grid[0, 1])
-    _style_ax(ax2, "HOW THEY DRIFTED OVER TIME · SIGNED BIAS (σ)")
-    ax2.grid(color=GRID, lw=0.6)
-    ax2.axhline(0.0, color=DIM, ls="--", lw=0.8, alpha=0.7)
+    ax2.set_title("Drift Trajectories Over Time (signed bias / sigma)", loc="left", fontsize=9.5, weight="bold")
+    ax2.grid(True, linestyle="-", linewidth=0.5, alpha=0.35)
+    ax2.axhline(0.0, color="0.45", ls="--", lw=0.8)
     ax2.set_xlabel("Simulation step (t)", fontsize=8.2)
-    ax2.set_ylabel("Signed bias / σ", fontsize=8.2)
+    ax2.set_ylabel("Signed bias / sigma", fontsize=8.2)
     ax2.xaxis.set_major_locator(MaxNLocator(nbins=6, integer=True))
     ax2.yaxis.set_major_locator(MaxNLocator(nbins=5))
 
     drifted_sorted = sorted(summary["drifted_channels"], key=lambda c: c["peak_sigma"], reverse=True)
     if drifted_sorted and t_vals.size > 0:
-        shown = drifted_sorted[:6]
-        for idx, ch in enumerate(shown):
+        for idx, ch in enumerate(drifted_sorted[:6]):
             col = LINE_PALETTE[idx % len(LINE_PALETTE)]
             tag = f"N{ch['node'] + 1} {SHORT_CODES[ch['kind']]} ({ch['mechanism']})"
             if ch["dead_fault"]:
-                tag += " ×"
+                tag += " X"
             elif ch["recals"]:
                 tag += f" R{ch['recals']}"
             y_series = ch["signed_sigma_series"]
             ax2.plot(t_vals, y_series, color=col, lw=1.5, label=tag, zorder=3)
-
-            # Mark death on curve
             if ch["node_dead"]:
                 valid = np.where(~np.isnan(y_series))[0]
                 if valid.size > 0:
                     last_i = valid[-1]
                     ax2.scatter([t_vals[last_i]], [y_series[last_i]], marker="x", s=45, color=AGING_C, zorder=5)
 
-        # Mark recalibration & heater events
         recal_ts = [ev_t for ev_t, cat, _ in s["events"] if cat == "recal"]
         heat_ts = [ev_t for ev_t, cat, _ in s["events"] if cat == "heat"]
         for rt in recal_ts:
-            ax2.axvline(rt, color=RECAL_C, ls=":", lw=0.8, alpha=0.55)
+            ax2.axvline(rt, color=RECAL_C, ls=":", lw=0.8, alpha=0.6)
         for ht in heat_ts:
-            ax2.axvline(ht, color=THERMAL_C, ls="--", lw=0.7, alpha=0.38)
+            ax2.axvline(ht, color=THERMAL_C, ls="--", lw=0.8, alpha=0.5)
         if recal_ts:
             ax2.plot([], [], color=RECAL_C, ls=":", lw=1.0, label="Recal event")
         if heat_ts:
             ax2.plot([], [], color=THERMAL_C, ls="--", lw=1.0, label="Heater ON")
         y_lo, y_hi = ax2.get_ylim()
         ax2.set_ylim(y_lo, y_hi + max(5.0, (y_hi - y_lo) * 0.25))
-        ax2.legend(loc="upper left", frameon=False, fontsize=7.0, ncol=2)
+        ax2.legend(loc="upper left", fontsize=7.0, ncol=2, frameon=True, framealpha=0.85)
     else:
         if t_vals.size > 0:
             mean_abs = np.nanmean([np.abs(c["signed_sigma_series"]) for c in summary["channels"]], axis=0)
-            ax2.plot(t_vals, mean_abs, color=OK, lw=1.4, label="Network mean |bias|/σ")
+            ax2.plot(t_vals, mean_abs, color=OK, lw=1.4, label="Network mean |bias|/sigma")
         ax2.set_ylim(-1.0, 3.0)
         ax2.text(0.5, 0.62, "All 50 channels stayed within nominal noise bounds",
                  transform=ax2.transAxes, ha="center", color=OK, fontsize=8.8, weight="bold")
-        ax2.legend(loc="upper left", frameon=False, fontsize=7.5)
+        ax2.legend(loc="upper left", fontsize=7.5, frameon=True, framealpha=0.85)
 
-    # 3) Bottom-Left: 10 x 5 Node-Sensor Drift & Mechanism Heatmap
+    # 3) Bottom-Left: 10 x 5 Heatmap (imshow)
     ax3 = fig.add_subplot(grid[1, 0])
-    _style_ax(ax3, "NODE × SENSOR DRIFT MAP (PEAK σ & MECHANISM)")
-    ax3.set_title("NODE × SENSOR DRIFT MAP (PEAK σ & MECHANISM)", loc="left", fontsize=9.2, weight="bold", color=TEXT, pad=18)
-    for spine in ax3.spines.values():
-        spine.set_visible(False)
-
+    ax3.set_title("Node x Sensor Drift Map (Peak sigma & Mechanism)", loc="left", fontsize=9.5, weight="bold", pad=18)
     sensor_keys = list(config.SENSORS.keys())
-    ax3.set_xlim(-0.05, len(sensor_keys) + 0.05)
-    ax3.set_ylim(-0.05, config.NUM_NODES + 0.05)
-    ax3.invert_yaxis()
-    ax3.set_xticks([c + 0.5 for c in range(len(sensor_keys))])
-    ax3.set_xticklabels([SHORT_CODES[k] for k in sensor_keys], fontsize=8.2, color=TEXT, weight="bold")
-    ax3.xaxis.tick_top()
-    ax3.set_yticks([r + 0.5 for r in range(config.NUM_NODES)])
-    ax3.set_yticklabels([f"Node {r + 1}" for r in range(config.NUM_NODES)], fontsize=7.8, color=MUTED, family="monospace")
-    ax3.tick_params(length=0, pad=4)
-
-    max_heat = max([c["peak_sigma"] for c in summary["channels"]] + [10.0])
     by_key = {c["key"]: c for c in summary["channels"]}
+
+    heat_grid = np.zeros((config.NUM_NODES, len(sensor_keys)), dtype=float)
     for r in range(config.NUM_NODES):
         for c_idx, k in enumerate(sensor_keys):
             ch = by_key[r, k]
             if not ch["drifted"]:
-                fc, ec, txt, tc = "#131c2b", "#1e293b", "·", DIM
+                heat_grid[r, c_idx] = 0
+            elif ch["mechanism"] == "Thermal":
+                heat_grid[r, c_idx] = 1
+            elif ch["mechanism"] == "Thermal + Aging":
+                heat_grid[r, c_idx] = 2
             else:
-                ratio = min(1.0, math.log1p(ch["peak_sigma"]) / math.log1p(max_heat))
-                if ch["mechanism"] == "Thermal":
-                    fc = (0.16 + 0.28 * ratio, 0.14 + 0.13 * ratio, 0.09)
-                    ec = THERMAL_C
-                    tc = "#fde68a"
-                    m_code = "T"
-                elif ch["mechanism"] == "Thermal + Aging":
-                    fc = (0.24 + 0.25 * ratio, 0.11, 0.16)
-                    ec = BOTH_C
-                    tc = "#fecdd3"
-                    m_code = "T+A"
-                else:
-                    fc = (0.20 + 0.30 * ratio, 0.09, 0.11)
-                    ec = AGING_C
-                    tc = "#fecaca"
-                    m_code = "A"
-                suffix = "×" if ch["dead_fault"] else (f"R{ch['recals']}" if ch["recals"] else "")
-                txt = f"{ch['peak_sigma']:.0f}σ {m_code}" + (f" {suffix}" if suffix else "")
+                heat_grid[r, c_idx] = 3
 
-            rect = FancyBboxPatch(
-                (c_idx + 0.07, r + 0.07), 0.86, 0.86,
-                boxstyle="round,pad=0.02,rounding_size=0.10",
-                fc=fc, ec=ec, lw=0.85,
-            )
-            ax3.add_patch(rect)
-            ax3.text(c_idx + 0.5, r + 0.52, txt, ha="center", va="center",
-                     fontsize=6.6, family="monospace", weight="bold" if ch["drifted"] else "normal", color=tc)
+    cmap = ListedColormap(["#f5f5f5", "#fff3e0", "#fce4ec", "#ffebee"])
+    ax3.imshow(heat_grid, cmap=cmap, vmin=0, vmax=3, aspect="auto")
+    ax3.set_xticks(range(len(sensor_keys)))
+    ax3.set_xticklabels([SHORT_CODES[k] for k in sensor_keys], fontsize=8.2)
+    ax3.xaxis.tick_top()
+    ax3.set_yticks(range(config.NUM_NODES))
+    ax3.set_yticklabels([f"Node {r + 1}" for r in range(config.NUM_NODES)], fontsize=7.8, family="monospace")
+    ax3.set_xticks(np.arange(-0.5, len(sensor_keys), 1), minor=True)
+    ax3.set_yticks(np.arange(-0.5, config.NUM_NODES, 1), minor=True)
+    ax3.grid(which="minor", color="#cccccc", linestyle="-", linewidth=0.8)
+    ax3.tick_params(which="minor", length=0)
 
-    # 4) Bottom-Right: Mechanism Breakdown & Key Findings
-    ax4 = fig.add_subplot(grid[1, 1])
-    _style_ax(ax4, "DRIFT CAUSES, MITIGATIONS & FINDINGS")
-    for spine in ax4.spines.values():
-        spine.set_visible(False)
-    ax4.set_xticks([])
-    ax4.set_yticks([])
-    ax4.set_xlim(0, 1)
-    ax4.set_ylim(0, 1)
+    for r in range(config.NUM_NODES):
+        for c_idx, k in enumerate(sensor_keys):
+            ch = by_key[r, k]
+            if not ch["drifted"]:
+                txt, tc = "-", MUTED
+            else:
+                m_code = "T" if ch["mechanism"] == "Thermal" else ("T+A" if ch["mechanism"] == "Thermal + Aging" else "A")
+                suffix = " X" if ch["dead_fault"] else (f" R{ch['recals']}" if ch["recals"] else "")
+                txt = f"{ch['peak_sigma']:.0f}s {m_code}{suffix}"
+                tc = "#e65100" if m_code == "T" else "#b71c1c"
+            ax3.text(c_idx, r, txt, ha="center", va="center", fontsize=6.8,
+                     family="monospace", weight="bold" if ch["drifted"] else "normal", color=tc)
+
+    # 4) Bottom-Right: Breakdown bar chart + concise text summary
+    subgrid = grid[1, 1].subgridspec(2, 1, height_ratios=[1.35, 1.0], hspace=0.25)
+    ax4 = fig.add_subplot(subgrid[0])
+    ax4.set_title("Drift Causes & Mitigation Counts", loc="left", fontsize=9.5, weight="bold")
+    ax4.grid(axis="x", linestyle="-", linewidth=0.5, alpha=0.35)
 
     th_only = sum(1 for c in summary["drifted_channels"] if c["mechanism"] == "Thermal")
     ag_only = sum(1 for c in summary["drifted_channels"] if c["mechanism"] == "Aging")
@@ -328,34 +288,23 @@ def build_session_report(sim):
     heat_fixed = sum(1 for c in summary["drifted_channels"] if c["mechanism"] == "Thermal" and not c["node_dead"])
     lost = sum(1 for c in summary["drifted_channels"] if c["dead_fault"])
 
-    bars = [
-        ("Thermal drift channels", th_only, THERMAL_C),
-        ("Aging drift channels", ag_only, AGING_C),
-        ("Thermal + Aging", both, BOTH_C),
-        ("Heater mitigated", heat_fixed, "#38bdf8"),
-        ("Software recalibrated", recal_fixed, RECAL_C),
-        ("Declared dead (3+ recals)", lost, "#dc2626"),
-    ]
-    bar_max = max([val for _, val, _ in bars] + [1])
+    labels = ["Dead (3+ recals)", "Recalibrated", "Heater mitigated", "Thermal + Aging", "Aging only", "Thermal only"]
+    vals = [lost, recal_fixed, heat_fixed, both, ag_only, th_only]
+    cols = ["#b71c1c", RECAL_C, "tab:blue", "tab:pink", AGING_C, THERMAL_C]
+    y4 = np.arange(len(labels))
+    ax4.barh(y4, vals, height=0.58, color=cols)
+    ax4.set_yticks(y4)
+    ax4.set_yticklabels(labels, fontsize=7.8)
+    ax4.xaxis.set_major_locator(MaxNLocator(integer=True))
+    ax4.set_xlim(0, max(vals + [2]) * 1.2)
+    for idx, v in enumerate(vals):
+        ax4.text(v + 0.08, idx, str(v), va="center", fontsize=7.8, family="monospace")
 
-    for i, (label, val, col) in enumerate(bars):
-        y = 0.89 - i * 0.088
-        ax4.text(0.02, y, label, va="center", fontsize=8.0, color=MUTED)
-        ax4.add_patch(FancyBboxPatch((0.46, y - 0.024), 0.42, 0.048,
-                                     boxstyle="round,pad=0.0,rounding_size=0.01", fc="#172030", ec="none"))
-        if val > 0:
-            w = 0.42 * (val / bar_max)
-            ax4.add_patch(FancyBboxPatch((0.46, y - 0.024), max(0.018, w), 0.048,
-                                         boxstyle="round,pad=0.0,rounding_size=0.01", fc=col, ec="none", alpha=0.88))
-        ax4.text(0.91, y, str(val), va="center", ha="left", fontsize=8.2, weight="bold", color=TEXT, family="monospace")
-
-    # Divider line
-    ax4.plot([0.02, 0.98], [0.38, 0.38], color=SPINE, lw=0.8)
-
-    # Concise findings block
-    lines = _build_findings(summary)
-    for i, (line_txt, col) in enumerate(lines):
-        ax4.text(0.02, 0.31 - i * 0.072, line_txt, va="center", fontsize=7.9, family="monospace", color=col)
+    ax4_txt = fig.add_subplot(subgrid[1])
+    ax4_txt.set_xticks([])
+    ax4_txt.set_yticks([])
+    for i, (line_txt, col) in enumerate(_build_findings(summary)):
+        ax4_txt.text(0.02, 0.84 - i * 0.22, line_txt, va="center", fontsize=7.8, family="monospace", color=col)
 
     def _on_key(event):
         if event.key in ("escape", "q"):
@@ -369,9 +318,9 @@ def _build_findings(summary):
     drifted = sorted(summary["drifted_channels"], key=lambda c: c["peak_sigma"], reverse=True)
     if not drifted:
         return [
-            ("• 0/50 channels drifted beyond nominal noise.", OK),
-            (f"• {summary['duration']} steps observed; 0 heaters, 0 recalibrations.", MUTED),
-            ("• Press C/B/G/A/M/O during live run to test drift detection.", DIM),
+            ("- 0/50 channels drifted beyond nominal noise.", OK),
+            (f"- {summary['duration']} steps observed; 0 heaters, 0 recalibrations.", MUTED),
+            ("- Press c/b/g/a/m/o during live run to test drift detection.", MUTED),
         ]
 
     worst = drifted[0]
@@ -382,15 +331,13 @@ def _build_findings(summary):
     th_cnt = sum(1 for c in drifted if "Thermal" in c["mechanism"])
     ag_cnt = sum(1 for c in drifted if "Aging" in c["mechanism"])
 
-    lines = [
-        (f"• Worst drifter: N{worst['node'] + 1} {SHORT_CODES[worst['kind']]} "
-         f"peak {worst['peak_sigma']:.1f}σ ({worst['peak_phys']:.2f} {unit})", TEXT),
-        (f"  How: {worst['mechanism']} drift -> {outcome}", MUTED),
-        (f"• Breakdown: {th_cnt} thermal-affected, {ag_cnt} aging-affected ({summary['total_flagged_steps']} flagged ch-steps)", MUTED),
-        (f"• Network survival: {config.NUM_NODES - summary['dead_nodes']}/{config.NUM_NODES} nodes alive "
-         f"({summary['pdr']:.1f}% packet delivery)", OK if summary["dead_nodes"] == 0 else THERMAL_C),
+    return [
+        (f"- Worst: N{worst['node'] + 1} {SHORT_CODES[worst['kind']]} peak {worst['peak_sigma']:.1f}s ({worst['peak_phys']:.2f} {unit})", TEXT),
+        (f"  Mechanism: {worst['mechanism']} -> {outcome}", MUTED),
+        (f"- Split: {th_cnt} thermal, {ag_cnt} aging ({summary['total_flagged_steps']} flagged ch-steps)", MUTED),
+        (f"- Survival: {config.NUM_NODES - summary['dead_nodes']}/{config.NUM_NODES} nodes alive ({summary['pdr']:.1f}% PDR)",
+         OK if summary["dead_nodes"] == 0 else THERMAL_C),
     ]
-    return lines
 
 
 def show_session_report(sim):

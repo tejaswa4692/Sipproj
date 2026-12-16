@@ -1,8 +1,9 @@
-"""Engineering telemetry live dashboard for the sensor network simulation."""
+"""Stock Matplotlib live dashboard for the sensor network simulation."""
 import math
+import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
-from matplotlib.patches import Circle, FancyBboxPatch
+from matplotlib.patches import Circle
 from matplotlib.ticker import MaxNLocator
 
 import config
@@ -10,28 +11,25 @@ import config
 KEYS = {"c": "cold", **{v[4]: k for k, v in config.SENSORS.items()}}
 SHORT_NAMES = {"baro": "Baro", "gyro": "Gyro", "air": "Air", "mag": "Mag", "flow": "Flow"}
 SENSOR_COLORS = {
-    "baro": "#38bdf8",
-    "gyro": "#a78bfa",
-    "air": "#34d399",
-    "mag": "#fbbf24",
-    "flow": "#fb7185",
+    "baro": "tab:blue",
+    "gyro": "tab:purple",
+    "air": "tab:green",
+    "mag": "tab:orange",
+    "flow": "tab:red",
 }
 
-BG = "#0b0f17"
-PANEL = "#111722"
-GRID = "#1b2434"
-SPINE = "#243044"
-TEXT = "#e2e8f0"
-MUTED = "#94a3b8"
-DIM = "#64748b"
+BG = "#ffffff"
+AX_BG = "#ffffff"
+TEXT = "#111111"
+MUTED = "#555555"
 
-OK = "#22c55e"
-NOMINAL_LINE = "#5b7fa6"
-MEDIAN_LINE = "#f1f5f9"
-WARN = "#f59e0b"
-BAD = "#ef4444"
-RECAL = "#a78bfa"
-DEAD = "#475569"
+OK = "tab:green"
+NOMINAL_LINE = "tab:blue"
+MEDIAN_LINE = "#111111"
+WARN = "tab:orange"
+BAD = "tab:red"
+RECAL = "tab:purple"
+DEAD = "0.55"
 
 
 class Dashboard:
@@ -42,19 +40,22 @@ class Dashboard:
         self.marked = set()
         self._closed = False
 
+        # Disable built-in matplotlib key shortcuts so C/B/G/A/M/O/R/Space work cleanly.
         plt.rcParams.update({
             **{k: [] for k in plt.rcParams if k.startswith("keymap.")},
+            "figure.facecolor": BG,
+            "axes.facecolor": AX_BG,
             "text.color": TEXT,
-            "axes.labelcolor": MUTED,
-            "xtick.color": DIM,
-            "ytick.color": DIM,
-            "axes.edgecolor": SPINE,
+            "axes.labelcolor": TEXT,
+            "xtick.color": MUTED,
+            "ytick.color": MUTED,
+            "axes.edgecolor": "#666666",
             "toolbar": "None",
         })
 
-        self.fig = plt.figure(figsize=(16.5, 9.4), facecolor=BG)
+        self.fig = plt.figure(figsize=(16.0, 9.2), facecolor=BG)
         try:
-            self.fig.canvas.manager.set_window_title("Sensor Network Drift Telemetry")
+            self.fig.canvas.manager.set_window_title("Sensor Network Simulation")
         except Exception:
             pass
 
@@ -62,30 +63,27 @@ class Dashboard:
             3, 4,
             width_ratios=[1.05, 1.05, 1.08, 1.12],
             height_ratios=[1.0, 1.0, 1.0],
-            left=0.045, right=0.985, top=0.885, bottom=0.065,
-            hspace=0.40, wspace=0.23,
+            left=0.045, right=0.98, top=0.885, bottom=0.065,
+            hspace=0.42, wspace=0.25,
         )
 
-        # Header & live KPI strip
-        self.fig.text(0.045, 0.953, "Sensor Network Drift Telemetry", fontsize=16, weight="bold", color=TEXT)
+        self.fig.text(0.045, 0.952, "Sensor Network Drift Simulation", fontsize=14, weight="bold")
+        self.kpi_text = self.fig.text(0.98, 0.952, "", ha="right", va="center", fontsize=9.5, family="monospace")
         self.fig.text(
-            0.045, 0.924,
-            f"{config.NUM_NODES} nodes  ·  {len(config.SENSORS)} sensors/node  ·  Random Forest residual detector",
-            fontsize=8.8, color=MUTED,
-        )
-        self.kpi_text = self.fig.text(0.845, 0.942, "", ha="right", va="center", fontsize=9.2, family="monospace", color=MUTED)
-        self.banner = self.fig.text(0.985, 0.942, "", ha="right", va="center", fontsize=10.5, weight="bold", color=OK)
-
-        # Footer keybind guide
-        self.fig.text(
-            0.045, 0.018,
-            "[C] Cold snap   [B] Baro   [G] Gyro   [A] Airspeed   [M] Mag   [O] Flow (aging)   "
-            "[R] Clear faults   [Space] Pause   [Esc / Close] End & Report",
-            fontsize=8.4, color=DIM, family="monospace",
+            0.045, 0.922,
+            "Keys: [c] cold snap  [b] baro  [g] gyro  [a] airspeed  [m] mag  [o] flow  [r] clear faults  [space] pause  [esc] close & report",
+            fontsize=8.5, color=MUTED,
         )
 
         # Columns 0 & 1: 5 sensor signal panels + enclosure temperature
-        titles = {**{k: v[0].replace("  ", " · ") for k, v in config.SENSORS.items()}, "temp": "ENCLOSURE TEMP · °C"}
+        titles = {
+            "baro": "Barometer (hPa)",
+            "gyro": "Gyroscope (deg/s)",
+            "air": "Airspeed (m/s)",
+            "mag": "Magnetometer (µT)",
+            "flow": "Optical Flow (px/s)",
+            "temp": "Enclosure Temp (°C)",
+        }
         self.signal_axes = {}
         self.signal_lines = {}
         self.median_lines = {}
@@ -93,78 +91,67 @@ class Dashboard:
 
         for idx, (kind, title) in enumerate(titles.items()):
             ax = self._panel(grid[idx // 2, idx % 2], title)
-            ax.grid(color=GRID, lw=0.6, alpha=0.85)
+            ax.grid(True, linestyle="-", linewidth=0.5, alpha=0.35)
             ax.yaxis.set_major_locator(MaxNLocator(nbins=4))
             ax.xaxis.set_major_locator(MaxNLocator(nbins=5))
-            ax.tick_params(labelsize=7.5, length=2.5)
+            ax.tick_params(labelsize=8)
             self.signal_axes[kind] = ax
             self.signal_lines[kind] = [
-                ax.plot([], [], color=NOMINAL_LINE, lw=0.8, alpha=0.32, zorder=2)[0]
+                ax.plot([], [], color=NOMINAL_LINE, lw=0.8, alpha=0.28, zorder=2)[0]
                 for _ in range(config.NUM_NODES)
             ]
-            self.median_lines[kind] = ax.plot([], [], color=MEDIAN_LINE, lw=1.25, ls="--", alpha=0.88, zorder=5)[0]
+            self.median_lines[kind] = ax.plot([], [], color=MEDIAN_LINE, lw=1.3, ls="--", zorder=5, label="Median")[0]
             if kind == "temp":
-                ax.axhline(config.SETPOINT, color="#38bdf8", ls="--", lw=0.85, alpha=0.55, zorder=1)
-                ax.axhline(config.SETPOINT - 3, color=WARN, ls=":", lw=0.95, alpha=0.65, zorder=1)
-                ax.text(0.02, 0.08, f"Setpoint {config.SETPOINT:.0f}°C  |  Heater < {config.SETPOINT - 3:.0f}°C",
-                        transform=ax.transAxes, fontsize=7, color=DIM)
+                ax.axhline(config.SETPOINT, color="tab:blue", ls="--", lw=0.9, alpha=0.7, label=f"Setpoint ({config.SETPOINT:.0f}°C)")
+                ax.axhline(config.SETPOINT - 3, color=WARN, ls=":", lw=1.0, alpha=0.85, label=f"Heater < {config.SETPOINT - 3:.0f}°C")
+                ax.legend(loc="lower left", fontsize=7, frameon=True, framealpha=0.85)
             self.panel_badges[kind] = ax.text(
-                0.99, 1.03, "NOMINAL", transform=ax.transAxes, ha="right", va="bottom",
-                fontsize=7.5, weight="bold", color=OK, family="monospace",
+                0.99, 1.02, "OK", transform=ax.transAxes, ha="right", va="bottom",
+                fontsize=7.8, family="monospace", color=OK,
             )
 
         # Column 2 Row 0: Normalized ML Drift Residuals (|r| / sigma)
-        self.res_ax = self._panel(grid[0, 2], "NORMALIZED RESIDUALS · |r| / σ")
-        self.res_ax.grid(color=GRID, lw=0.6, alpha=0.85)
+        self.res_ax = self._panel(grid[0, 2], "Normalized Residuals (|r| / sigma)")
+        self.res_ax.grid(True, linestyle="-", linewidth=0.5, alpha=0.35)
         self.res_ax.yaxis.set_major_locator(MaxNLocator(nbins=4))
         self.res_ax.xaxis.set_major_locator(MaxNLocator(nbins=5))
-        self.res_ax.tick_params(labelsize=7.5, length=2.5)
-        self.res_ax.axhline(3.0, color=DIM, ls="--", lw=0.8, alpha=0.7)
+        self.res_ax.tick_params(labelsize=8)
+        self.res_ax.axhline(3.0, color="0.45", ls="--", lw=0.9)
         self.res_lines = {
             kind: self.res_ax.plot([], [], color=SENSOR_COLORS[kind], lw=1.3, label=SHORT_NAMES[kind])[0]
             for kind in config.SENSORS
         }
-        self.res_ax.legend(
-            loc="upper left", ncol=5, frameon=False, fontsize=6.8,
-            handlelength=1.1, columnspacing=0.8, handletextpad=0.35,
-        )
+        self.res_ax.legend(loc="upper left", ncol=5, fontsize=7, frameon=True, framealpha=0.85,
+                           handlelength=1.2, columnspacing=0.7, handletextpad=0.3)
 
         # Column 2 Row 1: Fault & Mitigation Timeline
-        self.tl_ax = self._panel(grid[1, 2], "FAULT & MITIGATION TIMELINE")
-        self.tl_ax.grid(color=GRID, lw=0.6, alpha=0.85)
+        self.tl_ax = self._panel(grid[1, 2], "Fault & Mitigation Timeline")
+        self.tl_ax.grid(True, linestyle="-", linewidth=0.5, alpha=0.35)
         self.tl_ax.yaxis.set_major_locator(MaxNLocator(nbins=4, integer=True))
         self.tl_ax.xaxis.set_major_locator(MaxNLocator(nbins=5))
-        self.tl_ax.tick_params(labelsize=7.5, length=2.5)
+        self.tl_ax.tick_params(labelsize=8)
         self.tl_drift_line, = self.tl_ax.plot([], [], color=BAD, lw=1.5, label="Drifting")
         self.tl_heat_line, = self.tl_ax.plot([], [], color=WARN, lw=1.3, label="Heaters")
-        self.tl_dead_line, = self.tl_ax.plot([], [], color=MUTED, lw=1.2, ls="--", label="Dead nodes")
+        self.tl_dead_line, = self.tl_ax.plot([], [], color="0.35", lw=1.2, ls="--", label="Dead")
         self.tl_fill = None
 
         self.tl_ax2 = self.tl_ax.twinx()
-        self.tl_ax2.spines["top"].set_visible(False)
-        self.tl_ax2.spines["left"].set_visible(False)
-        self.tl_ax2.spines["right"].set_color(SPINE)
-        self.tl_ax2.tick_params(axis="y", colors=RECAL, labelsize=7.2, length=2.5)
+        self.tl_ax2.tick_params(axis="y", colors=RECAL, labelsize=7.5)
         self.tl_ax2.yaxis.set_major_locator(MaxNLocator(nbins=4, integer=True))
-        self.tl_recal_line, = self.tl_ax2.plot([], [], color=RECAL, lw=1.25, ls=":", label="Recals")
-        lines_1, labels_1 = self.tl_ax.get_legend_handles_labels()
-        lines_2, labels_2 = self.tl_ax2.get_legend_handles_labels()
-        self.tl_ax.legend(
-            lines_1 + lines_2, labels_1 + labels_2,
-            loc="upper left", ncol=4, frameon=False, fontsize=6.6,
-            handlelength=1.1, columnspacing=0.7, handletextpad=0.3,
-        )
+        self.tl_recal_line, = self.tl_ax2.plot([], [], color=RECAL, lw=1.3, ls=":", label="Recals")
+        l1, lb1 = self.tl_ax.get_legend_handles_labels()
+        l2, lb2 = self.tl_ax2.get_legend_handles_labels()
+        self.tl_ax.legend(l1 + l2, lb1 + lb2, loc="upper left", ncol=4, fontsize=6.8,
+                          frameon=True, framealpha=0.85, handlelength=1.1, columnspacing=0.6, handletextpad=0.3)
 
-        # Column 2 Row 2: 10 x 6 Channel Health & Recal Matrix
-        mat_ax = self._panel(grid[2, 2], "CHANNEL HEALTH & RECAL MATRIX")
-        mat_ax.set_title("CHANNEL HEALTH & RECAL MATRIX", loc="left", fontsize=8.8, weight="bold", color=TEXT, pad=18)
-        self._init_matrix(mat_ax)
+        # Column 2 Row 2: 10 x 6 Channel Status Matrix (standard imshow grid)
+        self._init_matrix(self._panel(grid[2, 2], "Channel Status & Recals"))
 
         # Column 3 Rows 0-1: Network Topology Map
-        self._init_map(self._panel(grid[:2, 3], "NETWORK TOPOLOGY"))
+        self._init_map(self._panel(grid[:2, 3], "Network Topology"))
 
         # Column 3 Row 2: Event Log
-        log_ax = self._panel(grid[2, 3], "EVENT LOG")
+        log_ax = self._panel(grid[2, 3], "Event Log")
         log_ax.set_xticks([])
         log_ax.set_yticks([])
         self.log_texts = [
@@ -177,55 +164,43 @@ class Dashboard:
         self.fig.canvas.mpl_connect("close_event", self.on_close)
 
     def _panel(self, spec, title):
-        ax = self.fig.add_subplot(spec, facecolor=PANEL)
-        ax.set_title(title, loc="left", fontsize=8.8, weight="bold", color=TEXT, pad=6)
-        ax.spines["top"].set_visible(False)
-        ax.spines["right"].set_visible(False)
-        ax.spines["left"].set_color(SPINE)
-        ax.spines["bottom"].set_color(SPINE)
+        ax = self.fig.add_subplot(spec, facecolor=AX_BG)
+        ax.set_title(title, loc="left", fontsize=9.5, weight="bold", pad=6)
         return ax
 
     def _init_matrix(self, ax):
-        cols = ["B", "G", "A", "M", "O", "TEMP"]
-        n_cols = len(cols)
-        n_rows = config.NUM_NODES
-        ax.set_xlim(-0.05, n_cols + 0.05)
-        ax.set_ylim(-0.05, n_rows + 0.05)
-        ax.invert_yaxis()
-        ax.set_xticks([c + 0.5 for c in range(n_cols)])
-        ax.set_xticklabels(cols, fontsize=7.5, color=MUTED, weight="bold")
-        ax.xaxis.tick_top()
-        ax.set_yticks([r + 0.5 for r in range(n_rows)])
-        ax.set_yticklabels([f"N{r + 1}" for r in range(n_rows)], fontsize=7.5, color=MUTED, family="monospace")
-        ax.tick_params(length=0, pad=3)
-        for spine in ax.spines.values():
-            spine.set_visible(False)
+        ax.set_title("Channel Status & Recals", loc="left", fontsize=9.5, weight="bold", pad=18)
+        cols = ["B", "G", "A", "M", "O", "Temp"]
+        self.matrix_data = np.zeros((config.NUM_NODES, len(cols)), dtype=float)
+        # Discrete pastel colormap: 0=OK(light green), 1=Recal(light purple), 2=Cold/Heat(light amber), 3=Drift(light red), 4=Dead(light gray)
+        from matplotlib.colors import ListedColormap
+        cmap = ListedColormap(["#e8f5e9", "#ede7f6", "#fff3e0", "#ffebee", "#e0e0e0"])
+        self.matrix_im = ax.imshow(self.matrix_data, cmap=cmap, vmin=0, vmax=4, aspect="auto")
 
-        self.matrix_cells = {}
+        ax.set_xticks(range(len(cols)))
+        ax.set_xticklabels(cols, fontsize=8)
+        ax.xaxis.tick_top()
+        ax.set_yticks(range(config.NUM_NODES))
+        ax.set_yticklabels([f"N{r + 1}" for r in range(config.NUM_NODES)], fontsize=7.5, family="monospace")
+        ax.set_xticks(np.arange(-0.5, len(cols), 1), minor=True)
+        ax.set_yticks(np.arange(-0.5, config.NUM_NODES, 1), minor=True)
+        ax.grid(which="minor", color="#cccccc", linestyle="-", linewidth=0.8)
+        ax.tick_params(which="minor", length=0)
+        ax.tick_params(which="major", length=2)
+
         self.matrix_labels = {}
         kinds = list(config.SENSORS.keys()) + ["temp"]
-        for r in range(n_rows):
+        for r in range(config.NUM_NODES):
             for c, kind in enumerate(kinds):
-                rect = FancyBboxPatch(
-                    (c + 0.08, r + 0.08), 0.84, 0.84,
-                    boxstyle="round,pad=0.02,rounding_size=0.12",
-                    fc="#162822", ec="#223630", lw=0.8,
+                self.matrix_labels[r, kind] = ax.text(
+                    c, r, "OK", ha="center", va="center",
+                    fontsize=6.8, family="monospace", color=TEXT,
                 )
-                ax.add_patch(rect)
-                txt = ax.text(
-                    c + 0.5, r + 0.52, "OK", ha="center", va="center",
-                    fontsize=6.5, family="monospace", weight="bold", color=OK,
-                )
-                self.matrix_cells[r, kind] = rect
-                self.matrix_labels[r, kind] = txt
 
     def _init_map(self, ax):
         ax.set(xlim=(-1.72, 1.72), ylim=(-1.58, 1.44), xticks=[], yticks=[], aspect="equal")
-        for spine in ax.spines.values():
-            spine.set_visible(False)
-
-        ax.add_patch(Circle((0, 0), 0.21, fc="#17253b", ec="#38bdf8", lw=1.6, zorder=3))
-        ax.text(0, 0, "BASE", ha="center", va="center", weight="bold", fontsize=8.5, color="#38bdf8", zorder=4)
+        ax.add_patch(Circle((0, 0), 0.21, fc="#e3f2fd", ec="tab:blue", lw=1.6, zorder=3))
+        ax.text(0, 0, "BASE", ha="center", va="center", weight="bold", fontsize=8.5, color="tab:blue", zorder=4)
 
         self.pos = []
         self.links = []
@@ -239,10 +214,10 @@ class Dashboard:
             a = 2 * math.pi * i / config.NUM_NODES - math.pi / 2
             x, y = math.cos(a), math.sin(a)
             self.pos.append((x, y))
-            self.links.append(ax.plot([0, x], [0, y], color="#23324d", lw=1.1, zorder=1)[0])
-            self.packets.append(ax.plot([], [], "o", ms=3.8, color="#38bdf8", zorder=2)[0])
+            self.links.append(ax.plot([0, x], [0, y], color="#cccccc", lw=1.0, zorder=1)[0])
+            self.packets.append(ax.plot([], [], "o", ms=3.8, color="tab:blue", zorder=2)[0])
             self.halos.append(ax.add_patch(Circle((x, y), 0.20, fc=WARN, ec="none", alpha=0, zorder=2)))
-            self.rings.append(ax.add_patch(Circle((x, y), 0.135, fc=PANEL, ec=OK, lw=2.2, zorder=3)))
+            self.rings.append(ax.add_patch(Circle((x, y), 0.135, fc="white", ec=OK, lw=2.2, zorder=3)))
             self.dots.append([
                 ax.add_patch(Circle((x - 0.10 + 0.05 * j, y - 0.185), 0.021, color=OK, zorder=4))
                 for j in range(len(config.SENSORS))
@@ -255,8 +230,8 @@ class Dashboard:
 
         ax.text(
             0.0, -1.49,
-            "● OK   ● Drift   ● Recal   ● Heater   × Dead   |   dots: B G A M O",
-            ha="center", va="center", fontsize=7.0, color=DIM, family="monospace",
+            "Green=OK  Red=Drift  Purple=Recal  Orange=Heat  X=Dead",
+            ha="center", va="center", fontsize=6.5, color=MUTED,
         )
 
     def _mark_dead(self, i):
@@ -266,7 +241,7 @@ class Dashboard:
         x, y = self.pos[i]
         ax = self.rings[i].axes
         for dy in (-0.12, 0.12):
-            ax.plot([x - 0.12, x + 0.12], [y - dy, y + dy], color=BAD, lw=3.0, zorder=5)
+            ax.plot([x - 0.12, x + 0.12], [y - dy, y + dy], color=BAD, lw=2.8, zorder=5)
         kinds = "+".join(k.upper() for n, k in sorted(self.sim.base.faulty) if n == i)
         self.temps[i].set_text(f"DEAD:{kinds}")
         self.temps[i].set_color(BAD)
@@ -311,24 +286,24 @@ class Dashboard:
                 if i in self.sim.base.dead:
                     line.set_color(DEAD)
                     line.set_linewidth(0.6)
-                    line.set_alpha(0.18)
+                    line.set_alpha(0.25)
                     line.set_zorder(1)
                 elif kind != "temp" and self.sim.base.flag[i, kind]:
                     line.set_color(BAD)
-                    line.set_linewidth(1.65)
+                    line.set_linewidth(1.6)
                     line.set_alpha(0.95)
                     line.set_zorder(4)
                     drifting_nodes.append(f"N{i + 1}")
                 elif kind == "temp" and (self.sim.nodes[i].heating or self.sim.nodes[i].cold):
                     line.set_color(WARN)
-                    line.set_linewidth(1.55)
+                    line.set_linewidth(1.5)
                     line.set_alpha(0.92)
                     line.set_zorder(3)
                     heating_nodes.append(f"N{i + 1}")
                 else:
                     line.set_color(NOMINAL_LINE)
                     line.set_linewidth(0.8)
-                    line.set_alpha(0.32)
+                    line.set_alpha(0.28)
                     line.set_zorder(2)
 
             med = self.sim.median_history[kind]
@@ -344,18 +319,17 @@ class Dashboard:
                     badge.set_text(f"THERMAL: {','.join(heating_nodes[:3])}")
                     badge.set_color(WARN)
                 else:
-                    badge.set_text("NOMINAL")
+                    badge.set_text("OK")
                     badge.set_color(OK)
             elif drifting_nodes:
                 badge.set_text(f"DRIFT: {','.join(drifting_nodes[:3])}")
                 badge.set_color(BAD)
             else:
-                badge.set_text("NOMINAL")
+                badge.set_text("OK")
                 badge.set_color(OK)
 
     def _update_analytics(self):
         t = self.sim.env.t
-        # 1) Normalized residuals
         max_res = 5.0
         for kind, line in self.res_lines.items():
             data = list(self.sim.residual_history[kind])
@@ -365,7 +339,6 @@ class Dashboard:
         self.res_ax.set_xlim(max(0, t - 200), max(10, t))
         self.res_ax.set_ylim(0, max_res)
 
-        # 2) Fault & Mitigation Timeline
         tl = self.sim.timeline
         xs = list(tl["t"])
         if xs:
@@ -380,68 +353,59 @@ class Dashboard:
 
             if self.tl_fill is not None:
                 self.tl_fill.remove()
-            self.tl_fill = self.tl_ax.fill_between(xs, 0, drifting, color=BAD, alpha=0.14)
+            self.tl_fill = self.tl_ax.fill_between(xs, 0, drifting, color=BAD, alpha=0.12)
 
             self.tl_ax.set_xlim(xs[0], max(xs[-1], xs[0] + 10))
             self.tl_ax.set_ylim(0, max(3, max(drifting + heating + dead) + 1))
             self.tl_ax2.set_ylim(0, max(3, max(recals) + 1))
 
-        # 3) 10 x 6 Matrix
+        kinds = list(config.SENSORS.keys())
         for n, node in enumerate(self.sim.nodes):
             is_dead = n in self.sim.base.dead
-            for kind in config.SENSORS:
-                rect = self.matrix_cells[n, kind]
+            for c_idx, kind in enumerate(kinds):
                 lbl = self.matrix_labels[n, kind]
                 if (n, kind) in self.sim.base.faulty:
-                    rect.set_facecolor("#2b151a")
-                    rect.set_edgecolor(BAD)
-                    lbl.set_text("×")
-                    lbl.set_color(BAD)
+                    self.matrix_data[n, c_idx] = 3
+                    lbl.set_text("X")
+                    lbl.set_color("#b71c1c")
                 elif is_dead:
-                    rect.set_facecolor("#151a24")
-                    rect.set_edgecolor("#222b3a")
+                    self.matrix_data[n, c_idx] = 4
                     lbl.set_text("-")
-                    lbl.set_color(DIM)
+                    lbl.set_color(MUTED)
                 elif self.sim.base.flag[n, kind]:
                     r = self.sim.base.recals[n, kind]
-                    rect.set_facecolor("#3d161b")
-                    rect.set_edgecolor(BAD)
+                    self.matrix_data[n, c_idx] = 3
                     lbl.set_text(f"R{r}!" if r else "DRF")
-                    lbl.set_color("#fca5a5")
+                    lbl.set_color("#b71c1c")
                 elif self.sim.base.recals[n, kind] > 0:
                     r = self.sim.base.recals[n, kind]
-                    rect.set_facecolor("#211c3a")
-                    rect.set_edgecolor(RECAL)
+                    self.matrix_data[n, c_idx] = 1
                     lbl.set_text(f"R{r}")
-                    lbl.set_color("#ddd6fe")
+                    lbl.set_color("#4a148c")
                 else:
-                    rect.set_facecolor("#142720")
-                    rect.set_edgecolor("#1e3d31")
+                    self.matrix_data[n, c_idx] = 0
                     lbl.set_text("OK")
-                    lbl.set_color(OK)
+                    lbl.set_color("#1b5e20")
 
-            t_rect = self.matrix_cells[n, "temp"]
             t_lbl = self.matrix_labels[n, "temp"]
             if is_dead:
-                t_rect.set_facecolor("#151a24")
-                t_rect.set_edgecolor("#222b3a")
+                self.matrix_data[n, 5] = 4
                 t_lbl.set_text("OFF")
-                t_lbl.set_color(DIM)
-            elif node.heating:
-                t_rect.set_facecolor("#382510")
-                t_rect.set_edgecolor(WARN)
-                t_lbl.set_text(f"{node.temperature:.0f}°H")
-                t_lbl.set_color("#fcd34d")
-            elif node.temperature < config.SETPOINT - 3:
-                t_rect.set_facecolor("#18293d")
-                t_rect.set_edgecolor("#38bdf8")
-                t_lbl.set_text(f"{node.temperature:.0f}°C")
-                t_lbl.set_color("#7dd3fc")
-            else:
-                t_rect.set_facecolor("#142230")
-                t_rect.set_edgecolor("#213447")
-                t_lbl.set_text(f"{node.temperature:.0f}°")
                 t_lbl.set_color(MUTED)
+            elif node.heating:
+                self.matrix_data[n, 5] = 2
+                t_lbl.set_text(f"{node.temperature:.0f}H")
+                t_lbl.set_color("#e65100")
+            elif node.temperature < config.SETPOINT - 3:
+                self.matrix_data[n, 5] = 2
+                t_lbl.set_text(f"{node.temperature:.0f}C")
+                t_lbl.set_color("#0d47a1")
+            else:
+                self.matrix_data[n, 5] = 0
+                t_lbl.set_text(f"{node.temperature:.0f}°")
+                t_lbl.set_color(TEXT)
+
+        self.matrix_im.set_data(self.matrix_data)
 
     def _update_map_and_header(self):
         pulse = 0.5 + 0.5 * math.sin(self.frame / 2.2)
@@ -457,12 +421,12 @@ class Dashboard:
             alarm = BAD in colors
             self.rings[i].set_edgecolor(BAD if alarm else (RECAL if RECAL in colors else OK))
             self.halos[i].set_color(WARN if node.heating else BAD)
-            self.halos[i].set_alpha(0.18 + 0.34 * pulse if (node.heating or alarm) else 0)
-            self.links[i].set_color(BAD if alarm else "#23324d")
+            self.halos[i].set_alpha(0.18 + 0.30 * pulse if (node.heating or alarm) else 0)
+            self.links[i].set_color(BAD if alarm else "#cccccc")
             f = 1 - ((self.frame + i * 3) % 12) / 12
             x, y = self.pos[i]
             self.packets[i].set_data([x * f], [y * f])
-            self.packets[i].set_color(BAD if alarm else "#38bdf8")
+            self.packets[i].set_color(BAD if alarm else "tab:blue")
             self.temps[i].set_text(f"{node.temperature:.1f}°")
             self.temps[i].set_color(WARN if node.heating else MUTED)
 
@@ -471,24 +435,11 @@ class Dashboard:
         recals = sum(self.sim.base.recals.values())
         dead = len(self.sim.base.dead)
         pdr = self.sim.timeline["pdr"][-1] if self.sim.timeline["pdr"] else 100.0
+        state = "PAUSED" if self.paused else ("DEAD" if dead else ("DRIFT" if bad else ("HEATING" if heaters else "NOMINAL")))
         self.kpi_text.set_text(
-            f"t={self.sim.env.t:04d}  |  PDR {pdr:4.1f}%  |  Heaters {heaters}  |  Recals {recals}  |  Dead {dead}"
+            f"t={self.sim.env.t:04d} | PDR={pdr:4.1f}% | Drifting={bad} | Heaters={heaters} | Recals={recals} | Dead={dead} | [{state}]"
         )
-        if self.paused:
-            self.banner.set_text("PAUSED")
-            self.banner.set_color(WARN)
-        elif dead > 0:
-            self.banner.set_text(f"● {bad} DRIFTING · {dead} DEAD")
-            self.banner.set_color(BAD)
-        elif bad > 0:
-            self.banner.set_text(f"● {bad} DRIFTING")
-            self.banner.set_color(BAD)
-        elif heaters > 0:
-            self.banner.set_text(f"● HEATING ({heaters})")
-            self.banner.set_color(WARN)
-        else:
-            self.banner.set_text("● ALL NOMINAL")
-            self.banner.set_color(OK)
+        self.kpi_text.set_color(BAD if (bad or dead) else (WARN if (heaters or self.paused) else OK))
 
     def _update_log(self):
         log = list(self.sim.base.log)
@@ -496,13 +447,13 @@ class Dashboard:
             msg = log[i] if i < len(log) else ""
             text.set_text(msg)
             if "DEAD" in msg or "drift" in msg:
-                text.set_color("#f87171")
+                text.set_color("#c62828")
             elif "heating" in msg or ">>" in msg:
-                text.set_color("#fbbf24")
+                text.set_color("#ef6c00")
             elif "recalibration" in msg:
-                text.set_color("#c4b5fd")
+                text.set_color("#6a1b9a")
             else:
-                text.set_color("#34d399")
+                text.set_color("#2e7d32")
 
     def update(self, _):
         if self._closed:
