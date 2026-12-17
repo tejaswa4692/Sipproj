@@ -1,8 +1,8 @@
-"""Stock Matplotlib live dashboard for the sensor network simulation."""
 import math
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
+from matplotlib.colors import ListedColormap
 from matplotlib.patches import Circle
 from matplotlib.ticker import MaxNLocator
 
@@ -40,7 +40,6 @@ class Dashboard:
         self.marked = set()
         self._closed = False
 
-        # Disable built-in matplotlib key shortcuts so C/B/G/A/M/O/R/Space work cleanly.
         plt.rcParams.update({
             **{k: [] for k in plt.rcParams if k.startswith("keymap.")},
             "figure.facecolor": BG,
@@ -75,7 +74,6 @@ class Dashboard:
             fontsize=8.5, color=MUTED,
         )
 
-        # Columns 0 & 1: 5 sensor signal panels + enclosure temperature
         titles = {
             "baro": "Barometer (hPa)",
             "gyro": "Gyroscope (deg/s)",
@@ -110,7 +108,6 @@ class Dashboard:
                 fontsize=7.8, family="monospace", color=OK,
             )
 
-        # Column 2 Row 0: Normalized ML Drift Residuals (|r| / sigma)
         self.res_ax = self._panel(grid[0, 2], "Normalized Residuals (|r| / sigma)")
         self.res_ax.grid(True, linestyle="-", linewidth=0.5, alpha=0.35)
         self.res_ax.yaxis.set_major_locator(MaxNLocator(nbins=4))
@@ -124,7 +121,6 @@ class Dashboard:
         self.res_ax.legend(loc="upper left", ncol=5, fontsize=7, frameon=True, framealpha=0.85,
                            handlelength=1.2, columnspacing=0.7, handletextpad=0.3)
 
-        # Column 2 Row 1: Fault & Mitigation Timeline
         self.tl_ax = self._panel(grid[1, 2], "Fault & Mitigation Timeline")
         self.tl_ax.grid(True, linestyle="-", linewidth=0.5, alpha=0.35)
         self.tl_ax.yaxis.set_major_locator(MaxNLocator(nbins=4, integer=True))
@@ -144,13 +140,10 @@ class Dashboard:
         self.tl_ax.legend(l1 + l2, lb1 + lb2, loc="upper left", ncol=4, fontsize=6.8,
                           frameon=True, framealpha=0.85, handlelength=1.1, columnspacing=0.6, handletextpad=0.3)
 
-        # Column 2 Row 2: 10 x 6 Channel Status Matrix (standard imshow grid)
         self._init_matrix(self._panel(grid[2, 2], "Channel Status & Recals"))
 
-        # Column 3 Rows 0-1: Network Topology Map
         self._init_map(self._panel(grid[:2, 3], "Network Topology"))
 
-        # Column 3 Row 2: Event Log
         log_ax = self._panel(grid[2, 3], "Event Log")
         log_ax.set_xticks([])
         log_ax.set_yticks([])
@@ -172,8 +165,6 @@ class Dashboard:
         ax.set_title("Channel Status & Recals", loc="left", fontsize=9.5, weight="bold", pad=18)
         cols = ["B", "G", "A", "M", "O", "Temp"]
         self.matrix_data = np.zeros((config.NUM_NODES, len(cols)), dtype=float)
-        # Discrete pastel colormap: 0=OK(light green), 1=Recal(light purple), 2=Cold/Heat(light amber), 3=Drift(light red), 4=Dead(light gray)
-        from matplotlib.colors import ListedColormap
         cmap = ListedColormap(["#e8f5e9", "#ede7f6", "#fff3e0", "#ffebee", "#e0e0e0"])
         self.matrix_im = ax.imshow(self.matrix_data, cmap=cmap, vmin=0, vmax=4, aspect="auto")
 

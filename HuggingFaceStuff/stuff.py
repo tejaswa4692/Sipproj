@@ -21,7 +21,6 @@ REPO_ID = "aykutkabaoglu/uav-flight-anomaly-dataset"
 HERE = Path(__file__).resolve().parent
 ULG_DIR = HERE / "ulg"
 
-# PX4 ULog topics -> candidate field names we care about for sensor telemetry.
 TOPICS = {
     "sensor_combined": [
         "gyro_rad[0]", "gyro_rad[1]", "gyro_rad[2]",
@@ -64,7 +63,6 @@ def ulog_to_csv(ulg_path: Path, csv_path: Path, rate_hz: float) -> pd.DataFrame:
     ulog = ULog(str(ulg_path))
     topic_frames = {}
 
-    # Pick first instance (multi_id == 0) of each matching topic.
     for d in ulog.data_list:
         if d.name not in TOPICS or d.name in topic_frames:
             continue
@@ -86,7 +84,6 @@ def ulog_to_csv(ulg_path: Path, csv_path: Path, rate_hz: float) -> pd.DataFrame:
         available = sorted({d.name for d in ulog.data_list})
         raise RuntimeError(f"No matching sensor topics in {ulg_path.name}. Available: {available[:15]}")
 
-    # Build uniform time grid (seconds) covering the overlapping flight window.
     t_min = min(df["timestamp"].iloc[0] for df in topic_frames.values())
     t_max = max(df["timestamp"].iloc[-1] for df in topic_frames.values())
     step_us = int(round(1_000_000 / rate_hz))

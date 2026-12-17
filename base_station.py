@@ -1,4 +1,3 @@
-"""Collects packets, runs the ML model and decides on preventive measures."""
 from collections import deque
 import numpy as np
 
@@ -35,7 +34,7 @@ class BaseStation:
             trusted = [v for n, v in values.items() if (n, kind) not in self.faulty]
             if not trusted:
                 continue
-            reference = np.median(trusted)   # robust as long as most sensors are healthy
+            reference = np.median(trusted)
             for n, v in values.items():
                 self.windows[n, kind].append(v - reference)
 
@@ -61,14 +60,12 @@ class BaseStation:
             if not drifting or key in self.faulty or n not in temps:
                 self.stuck[key] = 0
                 continue
-            # 1) Cold enclosure: fix the physical cause first.
             if temps[n] < config.SETPOINT - 3:
                 if not nodes[n].heater_enabled:
                     nodes[n].heater_enabled = True
                     self.note(f"Node {n + 1}: heating coil ON")
                 self.stuck[key] = 0
                 continue
-            # 2) Temperature is fine but drift remains: heat cannot fix this.
             self.stuck[key] += 1
             if self.stuck[key] < config.RECAL_AFTER:
                 continue

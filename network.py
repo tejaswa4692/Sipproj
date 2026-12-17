@@ -1,4 +1,3 @@
-"""Wireless link with random packet loss."""
 import random
 import config
 

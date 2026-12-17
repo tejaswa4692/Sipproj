@@ -1,4 +1,3 @@
-"""Stock Matplotlib post-session drift report."""
 import math
 import numpy as np
 import matplotlib.pyplot as plt
@@ -23,7 +22,6 @@ UNITS = {"baro": "hPa", "gyro": "deg/s", "air": "m/s", "mag": "µT", "flow": "px
 
 
 def compute_drift_summary(sim):
-    """Aggregate per-channel and per-sensor drift magnitudes and mechanisms."""
     s = sim.session
     duration = len(s["t"])
     channels = []
@@ -111,7 +109,6 @@ def compute_drift_summary(sim):
 
 
 def build_session_report(sim):
-    """Build the post-session Matplotlib figure and return (fig, summary)."""
     summary = compute_drift_summary(sim)
     s = sim.session
     t_vals = np.asarray(s["t"], dtype=float)
@@ -153,7 +150,6 @@ def build_session_report(sim):
     )
     fig.text(0.975, 0.018, "Press Esc or close window to exit", ha="right", fontsize=8, color=MUTED)
 
-    # 1) Top-Left: Grouped Peak Thermal vs Peak Aging per sensor type
     ax1 = fig.add_subplot(grid[0, 0])
     ax1.set_title("Peak Drift by Sensor Type (sigma)", loc="left", fontsize=9.5, weight="bold")
     ax1.grid(axis="x", linestyle="-", linewidth=0.5, alpha=0.35)
@@ -182,7 +178,6 @@ def build_session_report(sim):
                  color=TEXT if info["drifted_count"] > 0 else MUTED, family="monospace")
     ax1.legend(loc="lower right", fontsize=7.5, ncol=2, frameon=True, framealpha=0.85)
 
-    # 2) Top-Right: Signed drift trajectories over full session
     ax2 = fig.add_subplot(grid[0, 1])
     ax2.set_title("Drift Trajectories Over Time (signed bias / sigma)", loc="left", fontsize=9.5, weight="bold")
     ax2.grid(True, linestyle="-", linewidth=0.5, alpha=0.35)
@@ -231,7 +226,6 @@ def build_session_report(sim):
                  transform=ax2.transAxes, ha="center", color=OK, fontsize=8.8, weight="bold")
         ax2.legend(loc="upper left", fontsize=7.5, frameon=True, framealpha=0.85)
 
-    # 3) Bottom-Left: 10 x 5 Heatmap (imshow)
     ax3 = fig.add_subplot(grid[1, 0])
     ax3.set_title("Node x Sensor Drift Map (Peak sigma & Mechanism)", loc="left", fontsize=9.5, weight="bold", pad=18)
     sensor_keys = list(config.SENSORS.keys())
@@ -275,7 +269,6 @@ def build_session_report(sim):
             ax3.text(c_idx, r, txt, ha="center", va="center", fontsize=6.8,
                      family="monospace", weight="bold" if ch["drifted"] else "normal", color=tc)
 
-    # 4) Bottom-Right: Breakdown bar chart + concise text summary
     subgrid = grid[1, 1].subgridspec(2, 1, height_ratios=[1.35, 1.0], hspace=0.25)
     ax4 = fig.add_subplot(subgrid[0])
     ax4.set_title("Drift Causes & Mitigation Counts", loc="left", fontsize=9.5, weight="bold")
@@ -341,7 +334,6 @@ def _build_findings(summary):
 
 
 def show_session_report(sim):
-    """Build and display the post-session report window."""
     if not sim.session["t"]:
         return
     build_session_report(sim)

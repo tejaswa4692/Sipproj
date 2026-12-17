@@ -1,4 +1,3 @@
-"""Wires environment -> nodes -> network -> base station and keeps history."""
 from collections import deque
 import math
 import random
@@ -28,7 +27,6 @@ class Simulation:
             "recals": deque(maxlen=200),
             "pdr": deque(maxlen=200),
         }
-        # Full-session records for the post-session report.
         keys = [(n, k) for n in range(config.NUM_NODES) for k in config.SENSORS]
         self.session = {
             "t": [],
@@ -40,7 +38,7 @@ class Simulation:
             "flagged": {key: [] for key in keys},
             "heating_steps": {n: 0 for n in range(config.NUM_NODES)},
             "cold_steps": {n: 0 for n in range(config.NUM_NODES)},
-            "events": [],  # (t, category, label)
+            "events": [],
             "prev_flags": {key: False for key in keys},
             "prev_recals": {key: 0 for key in keys},
             "prev_dead": set(),

@@ -1,4 +1,3 @@
-"""ML drift detector: one Random Forest per sensor type."""
 import os
 import random
 import joblib
@@ -12,14 +11,12 @@ NOISE = {k: v[1] for k, v in config.SENSORS.items()}
 
 
 def features(window):
-    """window = recent residuals (node reading minus network median)."""
     y = np.asarray(window)
     slope = np.polyfit(np.arange(len(y)), y, 1)[0]
     return [y.mean(), abs(y.mean()), y.std(), slope]
 
 
 def make_dataset(noise, n=6000):
-    """Synthetic windows: healthy, offset drift and ramp drift."""
     X, labels = [], []
     for _ in range(n):
         kind = random.choice(["healthy", "healthy", "offset", "ramp"])

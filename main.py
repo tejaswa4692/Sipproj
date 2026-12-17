@@ -1,4 +1,3 @@
-"""Run with: python main.py"""
 from simulation import Simulation
 from dashboard import Dashboard
 

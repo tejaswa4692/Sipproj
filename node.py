@@ -1,4 +1,3 @@
-"""A sensor node: two sensors inside a heated enclosure."""
 import config
 from sensors import Sensor
 
@@ -9,11 +8,10 @@ class SensorNode:
         self.sensors = {k: Sensor(k) for k in config.SENSORS}
         self.temperature = config.SETPOINT
         self.cold = False
-        self.heater_enabled = False   # commanded by the base station
-        self.heating = False          # is the coil actually on right now
+        self.heater_enabled = False
+        self.heating = False
 
     def step(self, env):
-        # The local thermostat stops the coil from overheating the box.
         self.heating = self.heater_enabled and self.temperature < config.SETPOINT
         self.temperature += (env.ambient(self.cold) - self.temperature) * config.LEAK
         if self.heating:

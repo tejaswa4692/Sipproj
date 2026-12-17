@@ -1,4 +1,3 @@
-"""One generic sensor: truth + thermal bias + aging bias + noise."""
 import random
 import config
 
